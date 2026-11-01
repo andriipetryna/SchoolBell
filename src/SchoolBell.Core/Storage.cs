@@ -149,6 +149,8 @@ public static class SettingsStore
         s.BellDays ??= new();
         s.SilenceDays ??= new();
         s.InactivityPeriods ??= new();
+        s.CustomSounds ??= new();
+        s.CustomSounds.RemoveAll(c => c is null);
         s.Alerts ??= new();
         s.Alerts.RegionChain ??= new();
         foreach (var p in s.InactivityPeriods) p.Days ??= new();

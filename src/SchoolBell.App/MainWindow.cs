@@ -79,6 +79,17 @@ internal sealed class MainWindow : Window
     private readonly Dictionary<SoundKind, TextBlock> _soundCaptions = new();
     private readonly Dictionary<SoundKind, FrameworkElement> _soundRows = new();
 
+    // Власні кнопки
+    private sealed class CustomRow
+    {
+        public string Id = "";
+        public TextBox Name = null!;
+        public SoundFile? Sound;
+        public TextBlock FileLabel = null!;
+    }
+    private readonly List<CustomRow> _customRows = new();
+    private readonly StackPanel _customPanel = new();
+
     // ── Тривога ──
     private readonly CheckBox _monitor = Ui.Check("Відстежувати повітряну тривогу", false);
     private readonly CheckBox _autoPlay = Ui.Check("Автоматично відтворювати сигнали тривоги та відбою", true);
@@ -338,13 +349,23 @@ internal sealed class MainWindow : Window
         stop.Margin = new Thickness(0, 12, 0, 0);
         stop.HorizontalAlignment = HorizontalAlignment.Left;
 
+        var addCustom = Ui.Btn("+ Додати кнопку", (_, _) => { AddCustomRow(new CustomSound()); MarkDirty(); });
+        addCustom.Margin = new Thickness(0, 8, 0, 0);
+        addCustom.HorizontalAlignment = HorizontalAlignment.Left;
+
+        var custom = Ui.Card(Ui.Column(
+            Ui.Hint("Кнопки з'являються на головній вкладці в «Ручний запуск». Запускаються лише вручну, за розкладом не звучать."),
+            new Border { Height = 8 },
+            _customPanel,
+            addCustom), "Власні кнопки");
+
         return Ui.Column(Ui.Card(Ui.Column(
             _separateBells,
             new Border { Height = 8 },
             rows,
             Ui.Hint("Обраний файл копіюється в папку програми, тож оригінал можна видаляти або виймати флешку. " +
                     "Прослуховування працює ще до збереження змін. Гучність налаштовується в Windows."),
-            stop), "Звукові файли"));
+            stop), "Звукові файли"), custom);
     }
 
     private FrameworkElement BuildAlertsTab()
@@ -617,27 +638,121 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private void ChooseSound(SoundKind kind)
+    /// <summary>Діалог вибору аудіофайлу + копіювання в папку програми. null — скасовано або помилка.</summary>
+    private SoundFile? PickAndImportSound(string caption, SoundKind kind)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Оберіть звуковий файл: " + _soundCaptions[kind].Text,
+            Title = "Оберіть звуковий файл: " + caption,
             Filter = "Аудіофайли (*.mp3;*.wav;*.wma;*.m4a;*.aac)|*.mp3;*.wav;*.wma;*.m4a;*.aac|Усі файли (*.*)|*.*",
             CheckFileExists = true
         };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(this) != true) return null;
 
         try
         {
-            _draftSounds[kind] = SettingsStore.ImportSound(dlg.FileName, kind);
-            UpdateSoundRows();
-            MarkDirty();
+            return SettingsStore.ImportSound(dlg.FileName, kind);
         }
         catch (Exception ex)
         {
             ErrorLog.Write("Імпорт звуку", ex);
             MessageBox.Show(this, "Не вдалося скопіювати файл: " + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            return null;
         }
+    }
+
+    private static void ShowFileName(TextBlock label, SoundFile? f)
+    {
+        if (f is null)
+        {
+            label.Text = "не обрано";
+            label.Foreground = Ui.Bad;
+        }
+        else if (!File.Exists(f.StoredPath))
+        {
+            label.Text = $"{f.OriginalName} (файл зник!)";
+            label.Foreground = Ui.Bad;
+        }
+        else
+        {
+            label.Text = f.OriginalName;
+            label.Foreground = Ui.Ink;
+        }
+        label.ToolTip = f?.StoredPath;
+    }
+
+    private void ChooseSound(SoundKind kind)
+    {
+        if (PickAndImportSound(_soundCaptions[kind].Text, kind) is not { } file) return;
+        _draftSounds[kind] = file;
+        UpdateSoundRows();
+        MarkDirty();
+    }
+
+    // ── Власні кнопки ──
+
+    private void AddCustomRow(CustomSound c)
+    {
+        var row = new CustomRow
+        {
+            Id = c.Id,
+            Name = new TextBox { Text = c.Name, Width = 220, FontSize = 14, Padding = new Thickness(4, 3, 4, 3), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Назва кнопки" },
+            Sound = c.Sound,
+            FileLabel = Ui.Text("", 14, color: Ui.Muted)
+        };
+        row.FileLabel.Width = 260;
+        row.FileLabel.Margin = new Thickness(12, 0, 0, 0);
+        row.FileLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.FileLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+        row.FileLabel.TextWrapping = TextWrapping.NoWrap;
+        ShowFileName(row.FileLabel, row.Sound);
+        Watch(row.Name);
+        _customRows.Add(row);
+        RebuildCustomPanel();
+    }
+
+    private void RebuildCustomPanel()
+    {
+        _customPanel.Children.Clear();
+        foreach (var row in _customRows)
+        {
+            foreach (var el in new FrameworkElement[] { row.Name, row.FileLabel })
+                (el.Parent as Panel)?.Children.Remove(el);
+
+            var r = row;
+            var choose = Ui.Btn("Обрати файл…", (_, _) =>
+            {
+                var caption = string.IsNullOrWhiteSpace(r.Name.Text) ? "власна кнопка" : r.Name.Text.Trim();
+                if (PickAndImportSound(caption, SoundKind.Custom) is not { } file) return;
+                r.Sound = file;
+                ShowFileName(r.FileLabel, file);
+                MarkDirty();
+            });
+            var play = Ui.Btn("▶  Прослухати", (_, _) =>
+            {
+                if (r.Sound is null)
+                {
+                    MessageBox.Show(this, "Спочатку оберіть файл.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                _host.Player.RequestManual(SoundKind.Custom, r.Sound.StoredPath, "Прослуховування: " + r.Name.Text.Trim());
+            });
+            var remove = Ui.Btn("✕", (_, _) =>
+            {
+                _customRows.Remove(r);
+                RebuildCustomPanel();
+                MarkDirty();
+            });
+            choose.Margin = play.Margin = remove.Margin = new Thickness(8, 4, 0, 4);
+            remove.Padding = new Thickness(8, 2, 8, 2);
+            remove.ToolTip = "Видалити кнопку";
+
+            var line = Ui.Row(row.Name, row.FileLabel, choose, play, remove);
+            line.Margin = new Thickness(0, 2, 0, 2);
+            _customPanel.Children.Add(line);
+        }
+        if (_customRows.Count == 0)
+            _customPanel.Children.Add(Ui.Hint("Власних кнопок немає."));
     }
 
     private void PreviewSound(SoundKind kind)
@@ -884,6 +999,10 @@ internal sealed class MainWindow : Window
                 };
             UpdateSoundRows();
 
+            _customRows.Clear();
+            foreach (var c in s.CustomSounds) AddCustomRow(c);
+            RebuildCustomPanel();
+
             _monitor.IsChecked = s.Alerts.MonitorEnabled;
             _autoPlay.IsChecked = s.Alerts.AutoPlay;
             _apiKey.Text = s.Alerts.ApiKey ?? "";
@@ -925,6 +1044,9 @@ internal sealed class MainWindow : Window
 
         s.SeparateBellFiles = _separateBells.IsChecked == true;
         foreach (var kind in SoundKinds) s.SetSound(kind, _draftSounds.GetValueOrDefault(kind));
+        s.CustomSounds = _customRows
+            .Select(r => new CustomSound { Id = r.Id, Name = r.Name.Text.Trim(), Sound = r.Sound })
+            .ToList();
 
         s.Alerts.MonitorEnabled = _monitor.IsChecked == true;
         s.Alerts.AutoPlay = _autoPlay.IsChecked == true;
@@ -1421,6 +1543,11 @@ internal sealed class MainWindow : Window
         _manualPanel.Children.Add(Ui.BigButton("🕯  Хвилина мовчання", (_, _) => _host.PlayManual(SoundKind.Silence)));
         _manualPanel.Children.Add(Ui.BigButton("⚠  Повітряна тривога", (_, _) => _host.PlayManual(SoundKind.AirAlert), Ui.BadSoft, Ui.Bad));
         _manualPanel.Children.Add(Ui.BigButton("✔  Відбій тривоги", (_, _) => _host.PlayManual(SoundKind.AllClear), Ui.GoodSoft, Ui.Good));
+        foreach (var c in _host.Settings.CustomSounds)
+        {
+            var custom = c;
+            _manualPanel.Children.Add(Ui.BigButton("🔊  " + custom.Name, (_, _) => _host.PlayManual(custom)));
+        }
         _manualPanel.Children.Add(Ui.BigButton("⏹  Зупинити звук", (_, _) => p.StopAll()));
 
         foreach (var child in _manualPanel.Children)

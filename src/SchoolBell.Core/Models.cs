@@ -7,7 +7,8 @@ public enum SoundKind
     BellEnd,     // дзвінок з уроку
     Silence,     // хвилина мовчання
     AirAlert,    // повітряна тривога
-    AllClear     // відбій
+    AllClear,    // відбій
+    Custom       // власна кнопка (шлях до файлу передається окремо)
 }
 
 public static class SoundKindNames
@@ -19,6 +20,7 @@ public static class SoundKindNames
         SoundKind.Silence => "Хвилина мовчання",
         SoundKind.AirAlert => "Повітряна тривога",
         SoundKind.AllClear => "Відбій тривоги",
+        SoundKind.Custom => "Власний звук",
         _ => kind.ToString()
     };
 }
@@ -31,6 +33,14 @@ public sealed class SoundFile
 
     /// <summary>Ім'я файлу, яке обрав користувач (для показу в інтерфейсі).</summary>
     public string OriginalName { get; set; } = "";
+}
+
+/// <summary>Власна кнопка на головній вкладці: назва + звук. Лише ручний запуск.</summary>
+public sealed class CustomSound
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public SoundFile? Sound { get; set; }
 }
 
 public sealed class Lesson
@@ -104,6 +114,9 @@ public sealed class AppSettings
 
     public List<InactivityPeriod> InactivityPeriods { get; set; } = new();
 
+    /// <summary>Власні кнопки зі звуками (лише ручний запуск).</summary>
+    public List<CustomSound> CustomSounds { get; set; } = new();
+
     public AlertSettings Alerts { get; set; } = new();
 
     public static readonly DayOfWeek[] Workdays =
@@ -164,6 +177,8 @@ public sealed class AppSettings
     {
         foreach (var f in new[] { BellStartSound, BellEndSound, SilenceSound, AirAlertSound, AllClearSound })
             if (f is not null) yield return f;
+        foreach (var c in CustomSounds)
+            if (c.Sound is not null) yield return c.Sound;
     }
 
     /// <summary>Перевірка перед збереженням. Повертає список помилок українською.</summary>
@@ -181,6 +196,14 @@ public sealed class AppSettings
         foreach (var p in InactivityPeriods)
             if (p.Days.Count == 0)
                 errors.Add($"Період неактивності «{p.Name}»: не обрано жодного дня.");
+        for (int i = 0; i < CustomSounds.Count; i++)
+        {
+            var c = CustomSounds[i];
+            if (string.IsNullOrWhiteSpace(c.Name))
+                errors.Add($"Власна кнопка {i + 1}: вкажіть назву.");
+            else if (c.Sound is null)
+                errors.Add($"Власна кнопка «{c.Name}»: оберіть звуковий файл.");
+        }
         if (Alerts.PollSeconds < 5 || Alerts.PollSeconds > 300)
             errors.Add("Інтервал перевірки тривоги має бути від 5 до 300 секунд.");
         if (Alerts.MonitorEnabled && string.IsNullOrWhiteSpace(Alerts.RegionId))

@@ -449,6 +449,56 @@ Test("Журнал дня зберігається і перечитується
     Eq(0, again.Entries.Count, "новий день — порожній журнал");
 });
 
+// ---------- Власні кнопки ----------
+
+Test("Власні кнопки: файл враховується в AllSoundFiles (не видаляється очищенням)", () =>
+{
+    var s = Simple();
+    var f = new SoundFile { StoredPath = "x/custom.mp3", OriginalName = "custom.mp3" };
+    s.CustomSounds.Add(new CustomSound { Name = "Гімн", Sound = f });
+    True(s.AllSoundFiles().Contains(f), "файл власної кнопки є у списку");
+});
+
+Test("Власні кнопки: перевірка назви та файлу", () =>
+{
+    var s = Simple();
+    s.CustomSounds.Add(new CustomSound { Name = "  ", Sound = new SoundFile() });
+    s.CustomSounds.Add(new CustomSound { Name = "Гімн", Sound = null });
+    var errors = s.Validate();
+    True(errors.Any(e => e.Contains("Власна кнопка 1")), "помилка порожньої назви");
+    True(errors.Any(e => e.Contains("«Гімн»")), "помилка відсутнього файлу");
+});
+
+Test("Власні кнопки: зберігаються при JSON-копіюванні разом з Id", () =>
+{
+    var s = Simple();
+    var c = new CustomSound { Name = "Гімн", Sound = new SoundFile { StoredPath = "a.mp3", OriginalName = "a.mp3" } };
+    s.CustomSounds.Add(c);
+    var copy = SettingsStore.Clone(s);
+    Eq(1, copy.CustomSounds.Count);
+    Eq(c.Id, copy.CustomSounds[0].Id, "Id");
+    Eq("Гімн", copy.CustomSounds[0].Name, "назва");
+    Eq("a.mp3", copy.CustomSounds[0].Sound?.StoredPath, "шлях");
+});
+
+Test("Власні кнопки: старі налаштування без поля — порожній список", () =>
+{
+    var json = System.Text.Json.JsonSerializer.Serialize(Simple(), SettingsStore.JsonOptions);
+    json = System.Text.RegularExpressions.Regex.Replace(json, "\"CustomSounds\":\\s*\\[\\],?", "");
+    var s = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, SettingsStore.JsonOptions)!;
+    True(s.CustomSounds is not null && s.CustomSounds.Count == 0, "порожній список");
+});
+
+Test("Власні кнопки: ручний запуск передає шлях файлу у програвач", () =>
+{
+    var o = new FakeOutput();
+    var p = new PlaybackCoordinator(o, Simple, () => At(mon, 10, 0));
+    p.RequestManual(SoundKind.Custom, "c:/sounds/custom.mp3", "Гімн (вручну)");
+    Eq("play:Custom", o.Log.Last());
+    Eq("c:/sounds/custom.mp3", o.LastPath, "шлях");
+    Eq("Гімн (вручну)", p.Current?.Title, "назва");
+});
+
 // ---------- Запуск ----------
 
 int failed = 0;
@@ -465,7 +515,8 @@ sealed class FakeOutput : IAudioOutput
 {
     public List<string> Log { get; } = new();
     public event EventHandler? PlaybackEnded;
-    public void Play(SoundKind kind, string? path) => Log.Add($"play:{kind}");
+    public string? LastPath { get; private set; }
+    public void Play(SoundKind kind, string? path) { LastPath = path; Log.Add($"play:{kind}"); }
     public void Stop() => Log.Add("stop");
     public void End() => PlaybackEnded?.Invoke(this, EventArgs.Empty);
 }

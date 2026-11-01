@@ -174,6 +174,16 @@ internal sealed class AppHost : IDisposable
         Player.RequestManual(kind, null, title + " (вручну)", e.Id);
     }
 
+    /// <summary>Ручний запуск власної кнопки (записується в журнал дня).</summary>
+    public void PlayManual(CustomSound c)
+    {
+        var e = Journal.Add(new JournalEntry
+        {
+            At = DateTime.Now, Kind = JournalKind.Manual, Sound = SoundKind.Custom, Title = c.Name, Detail = "запущено вручну"
+        });
+        Player.RequestManual(SoundKind.Custom, c.Sound?.StoredPath, c.Name + " (вручну)", e.Id);
+    }
+
     /// <summary>Зберегти нові налаштування і застосувати їх. Кидає виняток, якщо запис не вдався.</summary>
     public void ApplySettings(AppSettings s)
     {

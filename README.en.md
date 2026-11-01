@@ -16,6 +16,7 @@ The app's interface is in Ukrainian. In this document, interface labels are give
 - **Inactive periods**: days and time ranges when nothing plays automatically (bells, minute of silence, alerts).
 - **Master switch** (holidays/vacations): turns off everything automatic, including alerts. The state persists across reboots.
 - **Manual buttons**: bell (or two), minute of silence, alert, all-clear, stop. They always work.
+- **Custom buttons**: on the "Sounds" («Звуки») tab you can add any number of buttons with your own name and sound (for example, the anthem or an announcement). They appear under "Manual start" («Ручний запуск») on the main tab and are played manually only.
 - **"Today" feed** («Сьогодні») on the main tab fills the left side of the window down to the bottom; on the right are the alert card and the manual buttons. At the top is a status line: "Now playing" («Зараз звучить») with a "Stop" («Стоп») button, or "Next" («Наступне») with a countdown. Below is the day's timeline: all scheduled bells and the minute of silence (played / skipped and why / upcoming), manual plays, alerts, all-clears, alert level changes, and schedule on/off. A red marker shows the current time. Entries are stored in `C:\ProgramData\SchoolBell\journal\` (one file per day, 14 days), so they survive an app restart.
 - **Preview** each sound on the "Sounds" («Звуки») tab.
 
